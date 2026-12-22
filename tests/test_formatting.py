@@ -207,6 +207,82 @@ class TestWmoAndHttpParsing(unittest.TestCase):
         self.assertEqual(parsed["sunset_tm"], (2026, 12, 16, 16, 31, 0, 0, 0))
         self.assertEqual(parsed["utc_offset_s"], -18000)
 
+    def test_parse_open_meteo_two_days_and_select_forecast_day(self):
+        times = (
+            ["2026-12-16T{:02d}:00".format(h) for h in range(24)]
+            + ["2026-12-17T{:02d}:00".format(h) for h in range(24)]
+        )
+        codes = [0] * 48
+        # Day 0: AM=SUN, MID=PARTLY, EVE=RAIN
+        codes[11] = 2
+        codes[12] = 2
+        codes[13] = 2
+        codes[17] = 61
+        # Day 1: AM=CLOUD, MID=SUN, EVE=SNOW
+        for h in range(5, 10):
+            codes[24 + h] = 3
+        codes[24 + 16] = 73
+
+        payload = {
+            "utc_offset_seconds": -18000,
+            "hourly": {"time": times, "weather_code": codes},
+            "daily": {
+                "time": ["2026-12-16", "2026-12-17"],
+                "temperature_2m_max": [54.6, 68.1],
+                "temperature_2m_min": [37.2, 49.4],
+                "sunrise": ["2026-12-16T07:12", "2026-12-17T07:13"],
+                "sunset": ["2026-12-16T16:31", "2026-12-17T16:32"],
+            },
+        }
+        parsed = weather.parse_open_meteo(payload)
+        self.assertEqual(len(parsed["days"]), 2)
+        d0, d1 = parsed["days"]
+
+        # Top-level keys remain equal to day 0 for backward compatibility
+        self.assertEqual(parsed["hi"], d0["hi"])
+        self.assertEqual(parsed["lo"], d0["lo"])
+        self.assertEqual(parsed["period_icons"], d0["period_icons"])
+        self.assertEqual(d0["date"], "2026-12-16")
+        self.assertEqual(d0["hi"], 55)
+        self.assertEqual(d0["lo"], 37)
+        self.assertEqual(
+            d0["period_icons"],
+            [weather.CH_SUN, weather.CH_PARTLY, weather.CH_RAIN],
+        )
+        self.assertEqual(d1["date"], "2026-12-17")
+        self.assertEqual(d1["hi"], 68)
+        self.assertEqual(d1["lo"], 49)
+        self.assertEqual(
+            d1["period_icons"],
+            [weather.CH_CLOUD, weather.CH_SUN, weather.CH_SNOW],
+        )
+        self.assertEqual(d1["sunrise_tm"], (2026, 12, 17, 7, 13, 0, 0, 0))
+        self.assertEqual(d1["sunset_tm"], (2026, 12, 17, 16, 32, 0, 0, 0))
+
+        # Before noon -> today (offset 0)
+        tm_11 = (2026, 12, 16, 11, 59, 0, 2, 350)
+        self.assertEqual(weather.select_forecast_day(parsed, tm=tm_11), (d0, 0))
+        # Noon and evening -> tomorrow (offset 1)
+        tm_12 = (2026, 12, 16, 12, 0, 0, 2, 350)
+        tm_20 = (2026, 12, 16, 20, 30, 0, 2, 350)
+        self.assertEqual(weather.select_forecast_day(parsed, tm=tm_12), (d1, 1))
+        self.assertEqual(weather.select_forecast_day(parsed, tm=tm_20), (d1, 1))
+        # Midnight rollover before next API fetch advances base_idx to Dec 17
+        tm_next = (2026, 12, 17, 0, 5, 0, 3, 351)
+        self.assertEqual(weather.select_forecast_day(parsed, tm=tm_next), (d1, 0))
+        # flip_hour=None disables auto flip
+        self.assertEqual(
+            weather.select_forecast_day(parsed, tm=tm_20, flip_hour=None), (d0, 0)
+        )
+        # Explicit day_offset overrides clock hour
+        tm_08 = (2026, 12, 16, 8, 0, 0, 2, 350)
+        self.assertEqual(
+            weather.select_forecast_day(parsed, tm=tm_08, day_offset=1), (d1, 1)
+        )
+        # Legacy single-day dict (no "days") always returns offset 0
+        legacy = {k: v for k, v in parsed.items() if k != "days"}
+        self.assertEqual(weather.select_forecast_day(legacy, tm=tm_20), (legacy, 0))
+
 
 if __name__ == "__main__":
     unittest.main()
