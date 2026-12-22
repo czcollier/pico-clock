@@ -2,3 +2,20 @@ config.py
 __pycache__/
 *.pyc
 .DS_Store
+
+# Large deterministically-regenerated CAD meshes, multi-body assemblies, and SVGs
+*.stl
+cad/out/*_enclosure.step
+cad/out/*_fitcheck.step
+cad/out/*.svg
+cad/out/pico_clock_fitcheck_views.png
+cad/out/pico_clock_fitcheck_section_views.png
+cad/out_alarm/*_enclosure.step
+cad/out_alarm/*_fitcheck.step
+cad/out_alarm/*.svg
+cad/out_alarm/pico_clock_alarm_fitcheck_views.png
+
+# Regenerable KiCad build outputs & local GUI state (Gerbers are packaged in *-jlcpcb.zip)
+hardware/*/gerbers/
+hardware/*/*.kicad_prl
+hardware/*/drc_report.json
