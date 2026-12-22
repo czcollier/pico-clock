@@ -311,31 +311,8 @@ def build_wedge_shell(p: dict, f: dict) -> Solid:
             )
     shell = shell - bp_top_btn.part
 
-    # 6. Downward-firing CE32A-4 6-sector spoked acoustic grille (~68% open area)
+    # Speaker center (6-sector spoked grille is cut after Step 10 so nothing can seal it)
     sx, sy = p["spk_cx"], p["spk_cy"]
-    with BuildPart() as bp_grille_disc:
-        with Locations(Pos(sx, sy, -0.5)):
-            Cylinder(
-                radius=p["spk_grille_od"] / 2.0,
-                height=p["wall"] + 1.0,
-                align=(Align.CENTER, Align.CENTER, Align.MIN),
-            )
-    with BuildPart() as bp_grille_keep:
-        with Locations(Pos(sx, sy, -0.6)):
-            Cylinder(
-                radius=p["spk_hub_d"] / 2.0,
-                height=p["wall"] + 1.2,
-                align=(Align.CENTER, Align.CENTER, Align.MIN),
-            )
-        for ang in (0.0, 60.0, 120.0):
-            with Locations(Pos(sx, sy, -0.6) * Rot(0.0, 0.0, ang)):
-                Box(
-                    p["spk_grille_od"] + 1.0,
-                    p["spk_spoke_w"],
-                    p["wall"] + 1.2,
-                    align=(Align.CENTER, Align.CENTER, Align.MIN),
-                )
-    shell = shell - (bp_grille_disc.part - bp_grille_keep.part)
 
     # 7. 4x underside silicone rubber foot recesses
     foot_pts = [
@@ -404,7 +381,7 @@ def build_wedge_shell(p: dict, f: dict) -> Solid:
                 )
     shell = (shell + bp_pcb_b.part) - bp_pcb_h.part
 
-    # 10. Square CE32A-4 locating collar (fuses cleanly to +X wall, -X wire notch) + 2x clamp posts
+    # 10. Square CE32A-4 locating collar (hollow perimeter frame fused to +X wall, -X wire notch) + 2x clamp posts
     col_in = p["spk_collar_inner"]
     col_out = col_in + 2.0 * p["spk_collar_wall"]
     with BuildPart() as bp_spk_collar:
@@ -413,10 +390,10 @@ def build_wedge_shell(p: dict, f: dict) -> Solid:
                 RectangleRounded(col_out, col_out, radius=p["spk_r"] + p["spk_collar_wall"])
         extrude(amount=p["spk_collar_h"] + 0.4)
     with BuildPart() as bp_spk_cut:
-        with BuildSketch(Plane.XY.offset(p["wall"] - 0.1)):
+        with BuildSketch(Plane.XY.offset(p["wall"] - 0.6)):
             with Locations((sx, sy)):
                 RectangleRounded(col_in, col_in, radius=p["spk_r"] + 0.3)
-        extrude(amount=p["spk_collar_h"] + 1.0)
+        extrude(amount=p["spk_collar_h"] + 1.5)
         # -X wire exit notch toward carrier PCB J3
         with Locations(Pos(sx - col_out / 2.0, sy, p["wall"] + p["spk_gasket_t"])):
             Box(8.0, 6.0, p["spk_collar_h"] + 1.0, align=(Align.CENTER, Align.CENTER, Align.MIN))
@@ -440,6 +417,32 @@ def build_wedge_shell(p: dict, f: dict) -> Solid:
                     align=(Align.CENTER, Align.CENTER, Align.MIN),
                 )
     shell = ((shell + spk_collar) + bp_spk_posts.part) - bp_spk_holes.part
+
+    # 10b. Cut downward-firing CE32A-4 6-sector spoked acoustic grille (~67.8% open area)
+    # Placed AFTER Step 10 so the locating collar can never leave a floor membrane across the slots.
+    with BuildPart() as bp_grille_disc:
+        with Locations(Pos(sx, sy, -0.5)):
+            Cylinder(
+                radius=p["spk_grille_od"] / 2.0,
+                height=p["wall"] + 1.5,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+            )
+    with BuildPart() as bp_grille_keep:
+        with Locations(Pos(sx, sy, -0.6)):
+            Cylinder(
+                radius=p["spk_hub_d"] / 2.0,
+                height=p["wall"] + 1.7,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+            )
+        for ang in (0.0, 60.0, 120.0):
+            with Locations(Pos(sx, sy, -0.6) * Rot(0.0, 0.0, ang)):
+                Box(
+                    p["spk_grille_od"] + 1.0,
+                    p["spk_spoke_w"],
+                    p["wall"] + 1.7,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                )
+    shell = shell - (bp_grille_disc.part - bp_grille_keep.part)
 
     # 11. 4x rear cover M2.5 brass-insert bosses with integral side-wall gussets
     bx = p["cover_boss_x"]
@@ -703,6 +706,23 @@ def build_all(export_files: bool = True) -> Compound:
     ap_bottom_z = (PARAMS["display_center_yf"] - PARAMS["aperture_h"] / 2.0) * math.sin(f["a_front"])
     ap_top_z = (PARAMS["display_center_yf"] + PARAMS["aperture_h"] / 2.0) * math.sin(f["a_front"])
     assert 25.4 <= ap_bottom_z <= 38.1, f"Aperture bottom Z={ap_bottom_z:.2f} mm outside 1.0-1.5 in target!"
+
+    # Confirm all 6 spoked speaker grille sectors are 100% open through-holes (no residual floor membrane)
+    sx, sy = PARAMS["spk_cx"], PARAMS["spk_cy"]
+    for ang_deg in (30.0, 90.0, 150.0, 210.0, 270.0, 330.0):
+        px = sx + 8.0 * math.cos(math.radians(ang_deg))
+        py = sy + 8.0 * math.sin(math.radians(ang_deg))
+        with BuildPart() as bp_probe:
+            with Locations(Pos(px, py, -1.0)):
+                Cylinder(radius=1.0, height=11.0, align=(Align.CENTER, Align.CENTER, Align.MIN))
+        probe_inter = wedge_shell.intersect(bp_probe.part)
+        if probe_inter is None:
+            pvol = 0.0
+        elif hasattr(probe_inter, "volume"):
+            pvol = float(probe_inter.volume)
+        else:
+            pvol = float(sum(s.volume for s in probe_inter))
+        assert pvol < 1e-6, f"Speaker grille sector at {ang_deg:.0f} deg is blocked ({pvol:.4f} mm^3)!"
 
     for i in range(len(parts)):
         for j in range(i + 1, len(parts)):
